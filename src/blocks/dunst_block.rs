@@ -1,10 +1,11 @@
 use super::{Block, I3Block, I3Event};
+use futures_util::StreamExt as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{
     mpsc::{self, Sender},
     Arc, Mutex,
 };
-use zbus::blocking::{Connection, Proxy};
+use zbus::{Connection, Proxy};
 
 pub struct DunstBlock {
     paused_state: Option<Arc<AtomicBool>>,
@@ -42,7 +43,7 @@ impl DunstBlock {
     #[must_use]
     pub fn new(timer_cancel: Sender<()>) -> Self {
         // Connect
-        let Ok(dbus_conn) = Connection::session() else {
+        let Ok(dbus_conn) = zbus::block_on(Connection::session()) else {
             return Self {
                 paused_state: None,
                 toggle_channel: None,
@@ -50,12 +51,12 @@ impl DunstBlock {
         };
 
         // Build proxy
-        let Ok(proxy) = Proxy::new(
+        let Ok(proxy) = zbus::block_on(Proxy::new(
             &dbus_conn,
             "org.freedesktop.Notifications",
             "/org/freedesktop/Notifications",
             "org.dunstproject.cmd0",
-        ) else {
+        )) else {
             return Self {
                 paused_state: None,
                 toggle_channel: None,
@@ -63,7 +64,7 @@ impl DunstBlock {
         };
 
         // Query initial state
-        let Ok(initial_value) = proxy.get_property::<bool>("paused") else {
+        let Ok(initial_value) = zbus::block_on(proxy.get_property::<bool>("paused")) else {
             return Self {
                 paused_state: None,
                 toggle_channel: None,
@@ -72,15 +73,18 @@ impl DunstBlock {
         let value = Arc::new(AtomicBool::new(initial_value));
 
         // Query future signals
-        let stream = proxy.receive_property_changed::<bool>("paused");
         let value2 = Arc::clone(&value);
+        let proxy2 = proxy.clone();
         std::thread::spawn(move || {
-            for item in stream {
-                if let Ok(value) = item.get() {
-                    value2.store(value, Ordering::Relaxed);
-                    let _idc = timer_cancel.send(());
+            let _ = zbus::block_on(async move {
+                let mut stream = proxy2.receive_property_changed::<bool>("paused").await;
+                while let Some(item) = stream.next().await {
+                    if let Ok(value) = item.get().await {
+                        value2.store(value, Ordering::Relaxed);
+                        let _idc = timer_cancel.send(());
+                    }
                 }
-            }
+            });
         });
 
         // Listen for commands
@@ -88,7 +92,8 @@ impl DunstBlock {
         let value2 = Arc::clone(&value);
         std::thread::spawn(move || {
             while receive.recv().is_ok() {
-                let _dc = proxy.set_property::<bool>("paused", !value2.load(Ordering::Relaxed));
+                let _dc =
+                    zbus::block_on(proxy.set_property("paused", !value2.load(Ordering::Relaxed)));
             }
         });
 
