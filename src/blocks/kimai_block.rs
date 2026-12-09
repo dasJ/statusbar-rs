@@ -1,4 +1,4 @@
-use chrono::{DateTime, Days, Local, NaiveTime, TimeDelta};
+use jiff::{civil::time, SignedDuration, Span, Timestamp, ZonedDateTime};
 use ureq::{tls::RootCerts, Agent};
 use zbus::{Connection, Proxy, Variant};
 
@@ -20,7 +20,7 @@ struct Config {
 /// The state we retrieve from Kimai
 struct KimaiState {
     /// Timestamp when the data was sampled
-    timestamp: DateTime<Local>,
+    timestamp: ZonedDateTime,
     /// Number of seconds of timesheets today that are finished
     duration_today: i64,
     /// If a timesheet is active, the duration of said timesheet at the time of sampling,
@@ -61,11 +61,11 @@ impl Block for KimaiBlock {
 
         // Duration of the active timesheet
         let active_duration = if state.active_timesheet != 0 {
-            Local::now()
-                .signed_duration_since(state.timestamp)
-                .checked_add(&TimeDelta::seconds(state.active_timesheet))
+            ZonedDateTime::now()
+                .duration_since(&state.timestamp)
+                .checked_add(SignedDuration::from_secs(state.active_timesheet))
                 .unwrap()
-                .num_seconds()
+                .as_secs()
         } else {
             0
         };
@@ -251,17 +251,18 @@ fn request_thread(
     let sleep = Duration::from_secs(300);
 
     loop {
-        let sample_time = Local::now();
+        let sample_time = ZonedDateTime::now();
         let from = sample_time
-            .checked_sub_days(Days::new(1))
-            .unwrap_or_else(Local::now)
-            .with_time(NaiveTime::from_hms_opt(23, 0, 0).unwrap_or_default())
-            .single()
-            .unwrap_or_else(Local::now);
+            .checked_sub(Span::new().days(1))
+            .unwrap_or_else(|_| ZonedDateTime::now())
+            .with()
+            .time(time(23, 0, 0, 0))
+            .build()
+            .unwrap_or_else(|_| ZonedDateTime::now());
         let mut resp = match http_agent
             .get(format!("{}/api/timesheets", cfg.base_url))
             .header("Authorization", format!("Bearer {}", cfg.token))
-            .query("begin", from.format("%Y-%m-%dT%H:%M:%S").to_string())
+            .query("begin", from.strftime("%Y-%m-%dT%H:%M:%S").to_string())
             .query("size", "20000")
             .call()
         {
@@ -289,12 +290,9 @@ fn request_thread(
                 if ts.duration != 0 {
                     return Some(ts.duration);
                 }
-                active_timesheet_duration += Local::now()
-                    .fixed_offset()
-                    .signed_duration_since(
-                        DateTime::parse_from_str(&ts.begin, "%Y-%m-%dT%H:%M:%S%z").ok()?,
-                    )
-                    .num_seconds()
+                active_timesheet_duration += Timestamp::now()
+                    .duration_since(Timestamp::strptime("%Y-%m-%dT%H:%M:%S%z", &ts.begin).ok()?)
+                    .as_secs()
                     .abs();
                 None
             })
