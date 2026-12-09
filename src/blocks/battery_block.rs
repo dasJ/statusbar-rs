@@ -30,8 +30,7 @@ impl Block for BatteryBlock {
                     if supply
                         .file_name()
                         .into_string()
-                        .map(|x| x.starts_with("BAT"))
-                        .unwrap_or(false)
+                        .is_ok_and(|x| x.starts_with("BAT"))
                     {
                         let mut percent_charged = 0;
 
@@ -77,8 +76,7 @@ impl Block for BatteryBlock {
                     } else if supply
                         .file_name()
                         .into_string()
-                        .map(|x| x.starts_with("AC"))
-                        .unwrap_or(false)
+                        .is_ok_and(|x| x.starts_with("AC"))
                     {
                         let mut path = supply.path();
                         path.push("online");

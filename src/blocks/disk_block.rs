@@ -19,17 +19,18 @@ impl Block for DiskBlock {
             None
         };
 
+        #[allow(clippy::cast_precision_loss)] // Who cares
         let free_gb = free_bytes as f64 / 1024.0 / 1024.0 / 1024.0;
 
         let full_text = if free_bytes > 1024 * 1024 * 1024 {
-            format!("{:.2} GB", free_gb)
+            format!("{free_gb:.2} GB")
         } else {
             format!("{} MB", free_bytes / 1024 / 1024)
         };
 
         Some(I3Block {
             full_text,
-            short_text: Some(format!("{:.0} GB", free_gb).to_string()),
+            short_text: Some(format!("{free_gb:.0} GB")),
             color,
             ..Default::default()
         })

@@ -23,33 +23,30 @@ impl Block for IPBlock {
 
                 let addrs = nix::ifaddrs::getifaddrs().unwrap();
                 for ifaddr in addrs {
-                    match ifaddr.address {
-                        Some(address) => {
-                            if ifaddr.interface_name == interface
-                                && address.family() == Some(nix::sys::socket::AddressFamily::Inet)
-                            {
-                                addr = address
-                                    .to_string()
-                                    .split(":")
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_string();
-                            };
+                    if let Some(address) = ifaddr.address {
+                        if ifaddr.interface_name == interface
+                            && address.family() == Some(nix::sys::socket::AddressFamily::Inet)
+                        {
+                            addr = address
+                                .to_string()
+                                .split(':')
+                                .next()
+                                .unwrap_or_default()
+                                .to_string();
                         }
-                        None => {}
                     }
                 }
 
                 let mut ssid = get_nm_ssid(interface);
                 if !ssid.trim().is_empty() {
-                    ssid = format!(" - {}", ssid)
-                };
+                    ssid = format!(" - {ssid}");
+                }
                 if !addr.trim().is_empty() {
-                    addr = format!(" - {}", addr)
-                };
+                    addr = format!(" - {addr}");
+                }
 
                 return Some(I3Block {
-                    full_text: format!("{}{}{}", interface.to_owned(), ssid, addr),
+                    full_text: format!("{interface}{ssid}{addr}"),
                     ..Default::default()
                 });
             }
@@ -65,12 +62,8 @@ impl Block for IPBlock {
 }
 
 fn get_nm_ssid(interface: &str) -> String {
-    let output = match Command::new("nmcli")
-        .args(vec!["connection", "show"])
-        .output()
-    {
-        Ok(out) => out,
-        Err(_) => return String::new(),
+    let Ok(output) = Command::new("nmcli").args(["connection", "show"]).output() else {
+        return String::new();
     };
     String::from_utf8(output.stdout)
         .unwrap_or_default()

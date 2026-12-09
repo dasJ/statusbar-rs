@@ -1,7 +1,6 @@
 use chrono::{DateTime, Days, Local, NaiveTime, TimeDelta};
 use ureq::{tls::RootCerts, Agent};
-use zbus::zvariant::Value;
-use zbus::{Connection, Proxy};
+use zbus::{Connection, Proxy, Variant};
 
 use super::{Block, I3Block, I3Event, Markup};
 use std::collections::HashMap;
@@ -337,7 +336,7 @@ fn seconds_to_timestamp(seconds: i64) -> String {
 }
 
 fn send_notification(proxy: &Proxy, hours: u8) {
-    let _ = proxy.call_noreply(
+    let _ = zbus::block_on(proxy.call_noreply(
         "Notify",
         &(
             "kimai",
@@ -346,10 +345,10 @@ fn send_notification(proxy: &Proxy, hours: u8) {
             "Enough work",
             format!("You have reached your daily {hours}h"),
             vec![""; 0],
-            HashMap::<&str, &Value>::new(),
+            HashMap::<&str, &Variant>::new(),
             0,
         ),
-    );
+    ));
 }
 
 fn stop_active_timesheet(cfg: &Config, agent: &Agent) -> Option<String> {

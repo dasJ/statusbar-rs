@@ -28,21 +28,20 @@ impl Block for MemoryBlock {
 
             match key {
                 "MemTotal:" => {
-                    match value.parse::<u64>() {
-                        Ok(val) => total_mem_kb = val,
-                        Err(_) => {}
-                    };
+                    if let Ok(val) = value.parse::<u64>() {
+                        total_mem_kb = val;
+                    }
                 }
                 "MemAvailable:" => {
-                    match value.parse::<u64>() {
-                        Ok(val) => available_mem_kb = val,
-                        Err(_) => {}
-                    };
+                    if let Ok(val) = value.parse::<u64>() {
+                        available_mem_kb = val;
+                    }
                 }
                 _ => {}
-            };
+            }
         }
-        let available_mem_gb: f64 = available_mem_kb as f64 / 1024.0 / 1024.0;
+        #[allow(clippy::cast_precision_loss)] // Who cares
+        let available_gb: f64 = available_mem_kb as f64 / 1024.0 / 1024.0;
 
         // warn if less than 10%
         let color = if available_mem_kb < total_mem_kb / 10 {
@@ -52,14 +51,14 @@ impl Block for MemoryBlock {
         };
 
         let full_text = if available_mem_kb > 1024 * 1024 {
-            format!("{:.2} GB", available_mem_gb)
+            format!("{available_gb:.2} GB")
         } else {
             format!("{} MB", available_mem_kb / 1024)
         };
 
         Some(I3Block {
             full_text,
-            short_text: Some(format!("{:.2} GB", available_mem_gb).to_string()),
+            short_text: Some(format!("{available_gb:.2} GB")),
             color,
             ..Default::default()
         })

@@ -76,7 +76,7 @@ impl DunstBlock {
         let value2 = Arc::clone(&value);
         let proxy2 = proxy.clone();
         std::thread::spawn(move || {
-            let _ = zbus::block_on(async move {
+            let () = zbus::block_on(async move {
                 let mut stream = proxy2.receive_property_changed::<bool>("paused").await;
                 while let Some(item) = stream.next().await {
                     if let Ok(value) = item.get().await {

@@ -3,12 +3,11 @@
 use futures_util::StreamExt as _;
 use std::collections::HashMap;
 use std::sync::{mpsc::Sender, Arc, RwLock};
-use zbus::zvariant;
-use zbus::{Connection, Proxy};
+use zbus::{Connection, OwnedObjectPath, OwnedVariant, Proxy, Structure, Variant};
 
 pub struct BluetoothBattery {
     dbus_conn: Arc<Connection>,
-    devices: Arc<RwLock<HashMap<zvariant::OwnedObjectPath, Device>>>,
+    devices: Arc<RwLock<HashMap<OwnedObjectPath, Device>>>,
 }
 
 #[derive(Debug)]
@@ -18,6 +17,7 @@ struct Device {
 }
 
 impl BluetoothBattery {
+    #[allow(clippy::too_many_lines)]
     pub fn new(timer_cancel: &Sender<()>) -> Option<Self> {
         // Connect
         let Ok(dbus_conn) = zbus::block_on(Connection::system()) else {
@@ -35,9 +35,7 @@ impl BluetoothBattery {
             return None;
         };
 
-        let devices = Arc::new(RwLock::new(
-            HashMap::<zvariant::OwnedObjectPath, Device>::new(),
-        ));
+        let devices = Arc::new(RwLock::new(HashMap::<OwnedObjectPath, Device>::new()));
 
         // Handler for added devices
         let stream = zbus::block_on(object_manager.receive_signal("InterfacesAdded")).ok()?;
@@ -45,31 +43,30 @@ impl BluetoothBattery {
         let devs = Arc::clone(&devices);
         let sender = timer_cancel.clone();
         std::thread::spawn(move || {
-            let _ = zbus::block_on(async move {
+            let () = zbus::block_on(async move {
                 let mut stream = stream;
                 while let Some(item) = stream.next().await {
                     // Deconstruct the body of the signal
                     // This also gets us the battery percentage and skips devices without battery
                     let body = item.body();
-                    let body: zbus::zvariant::Structure = match body.deserialize() {
+                    let body: Structure = match body.deserialize() {
                         Ok(v) => v,
                         Err(_) => continue,
                     };
-                    let zvariant::Value::ObjectPath(path) = body.fields()[0]
+                    let Variant::ObjectPath(path) = body.fields()[0]
                         .try_clone()
                         .expect("Object paths cannot be FDs")
                     else {
                         continue;
                     };
-                    let zvariant::Value::Dict(ref rest) = body.fields()[1] else {
+                    let Variant::Dict(ref rest) = body.fields()[1] else {
                         continue;
                     };
                     let batt_str = String::from("org.bluez.Battery1");
-                    let Ok(Some(zvariant::Value::Dict(batt))) = rest.get(&batt_str) else {
+                    let Ok(Some(Variant::Dict(batt))) = rest.get(&batt_str) else {
                         continue;
                     };
-                    let Ok(Some(zvariant::Value::U8(percentage))) =
-                        batt.get(&String::from("Percentage"))
+                    let Ok(Some(Variant::U8(percentage))) = batt.get(&String::from("Percentage"))
                     else {
                         continue;
                     };
@@ -95,30 +92,28 @@ impl BluetoothBattery {
         let devs = Arc::clone(&devices);
         let sender = timer_cancel.clone();
         std::thread::spawn(move || {
-            let _ = zbus::block_on(async move {
+            let () = zbus::block_on(async move {
                 let mut stream = stream;
                 while let Some(item) = stream.next().await {
                     let body = item.body();
-                    let body: zbus::zvariant::Structure = match body.deserialize() {
+                    let body: Structure = match body.deserialize() {
                         Ok(v) => v,
                         Err(_) => continue,
                     };
-                    let zvariant::Value::ObjectPath(ref path) = body.fields()[0] else {
+                    let Variant::ObjectPath(ref path) = body.fields()[0] else {
                         continue;
                     };
                     devs.write()
                         .unwrap()
-                        .remove::<zvariant::OwnedObjectPath>(&path.clone().into());
+                        .remove::<OwnedObjectPath>(&path.clone().into());
                     let _idc = sender.send(());
                 }
             });
         });
 
         // Query initial state
-        let objects: HashMap<
-            zvariant::OwnedObjectPath,
-            HashMap<String, HashMap<String, zvariant::OwnedValue>>,
-        > = zbus::block_on(object_manager.call("GetManagedObjects", &())).ok()?;
+        let objects: HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>> =
+            zbus::block_on(object_manager.call("GetManagedObjects", &())).ok()?;
         for (path, obj) in objects {
             let Some(bat) = obj.get("org.bluez.Battery1") else {
                 continue;
@@ -126,7 +121,7 @@ impl BluetoothBattery {
             let Some(percentage) = bat.get("Percentage") else {
                 continue;
             };
-            let zvariant::Value::U8(percentage) = &**percentage else {
+            let Variant::U8(percentage) = &**percentage else {
                 continue;
             };
 
@@ -157,17 +152,21 @@ impl BluetoothBattery {
         let dbus_conn = Arc::clone(&self.dbus_conn);
         let devices = Arc::clone(&self.devices);
         std::thread::spawn(move || {
-            let _ = zbus::block_on(async move {
-                for (path, dev) in &mut *devices.write().unwrap() {
+            let () = zbus::block_on(async move {
+                let paths: Vec<_> = devices.read().unwrap().keys().cloned().collect();
+                for path in paths {
                     let Ok(proxy) =
-                        Proxy::new(&dbus_conn, "org.bluez", path, "org.bluez.Battery1").await
+                        Proxy::new(&dbus_conn, "org.bluez", &path, "org.bluez.Battery1").await
                     else {
                         continue;
                     };
-                    dev.percentage = proxy
+                    let percentage = proxy
                         .get_property::<u8>("Percentage")
                         .await
                         .unwrap_or_default();
+                    if let Some(dev) = devices.write().unwrap().get_mut(&path) {
+                        dev.percentage = percentage;
+                    }
                 }
             });
         });
