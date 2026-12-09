@@ -16,6 +16,12 @@ fn main() {
         "default-route" => {
             Box::new(statusbar::blocks::default_route_block::DefaultRouteBlock::default())
         }
+        #[cfg(feature = "chris")]
+        "ip" => Box::new(statusbar::blocks::ip_block::IPBlock::default()),
+        #[cfg(feature = "chris")]
+        "disk" => Box::new(statusbar::blocks::disk_block::DiskBlock::default()),
+        #[cfg(feature = "chris")]
+        "memory" => Box::new(statusbar::blocks::memory_block::MemoryBlock::default()),
         "dunst" => Box::new(statusbar::blocks::dunst_block::DunstBlock::new(
             send.clone(),
         )),
