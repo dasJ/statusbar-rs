@@ -1,7 +1,7 @@
 use chrono::{DateTime, Days, Local, NaiveTime, TimeDelta};
 use ureq::{tls::RootCerts, Agent};
-use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::Value;
+use zbus::{Connection, Proxy};
 
 use super::{Block, I3Block, I3Event, Markup};
 use std::collections::HashMap;
@@ -238,13 +238,16 @@ fn request_thread(
     }
 
     let mut notified = false;
-    let dbus_notifier = Connection::session().map(|conn| {
+    let dbus_notifier = zbus::block_on(async {
+        let conn = Connection::session().await.ok()?;
         Proxy::new(
             &conn,
             "org.freedesktop.Notifications",
             "/org/freedesktop/Notifications",
             "org.freedesktop.Notifications",
         )
+        .await
+        .ok()
     });
     let sleep = Duration::from_secs(300);
 
@@ -309,7 +312,7 @@ fn request_thread(
             if hours < notify.into() {
                 notified = false;
             } else if hours >= notify.into() && !notified && active_timesheet_duration > 0 {
-                if let Ok(Ok(ref dbus_notifier)) = dbus_notifier {
+                if let Some(ref dbus_notifier) = dbus_notifier {
                     send_notification(dbus_notifier, notify);
                 }
                 notified = true;
